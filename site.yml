@@ -1,0 +1,69 @@
+---
+- name: Install and Configure Web Server
+  hosts: web
+  become: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+
+    - name: Ensure nginx is started and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+- name: Deploy Static Content
+  hosts: web
+  become: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+  tasks:
+    - name: Copy index.html to web root
+      ansible.builtin.copy:
+        src: files/index.html
+        dest: /var/www/html/index.html
+        owner: www-data
+        group: www-data
+        mode: '0644'
+      notify: Reload nginx
+
+- name: Verify Deployment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Check each web server returns HTTP 200
+      ansible.builtin.uri:
+        url: "http://{{ item }}"
+        method: GET
+        status_code: 200
+      loop: "{{ groups['web'] }}"
+      register: results
+
+    - name: Assert all web servers are live
+      ansible.builtin.assert:
+        that:
+          - item.status == 200
+        success_msg: "{{ item.url }} returned HTTP 200 — LIVE"
+        fail_msg: "{{ item.url }} returned HTTP {{ item.status }} — FAILED"
+      loop: "{{ results.results }}"
